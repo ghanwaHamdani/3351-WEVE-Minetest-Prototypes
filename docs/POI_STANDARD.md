@@ -48,4 +48,5 @@ text there, not in-game. When a world loads:
   Student Activities), and
 - standardized signs cannot be edited by visitors.
 
-ACEB and TEB also have `/poi <1-5>`, which teleports you to a POI and opens its information.
+All three buildings have `/poi <1-5>`: it teleports you in front of that POI's sign, facing it,
+and opens its information popup.
