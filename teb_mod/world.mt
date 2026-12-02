@@ -5,5 +5,5 @@ auth_backend = sqlite3
 backend = sqlite3
 player_backend = sqlite3
 gameid = minetest
-world_name = teb_try
+world_name = WEVE - TEB Digital Twin
 server_announce = false
