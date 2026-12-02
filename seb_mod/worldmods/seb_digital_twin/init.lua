@@ -96,21 +96,24 @@
     local WOOD_STANDARD = {}
     for key in pairs(SIGN_TEXT) do WOOD_STANDARD[sign_text(key)] = key end
 
+    -- Rewrite one wooden sign to the standard text (used by the LBM and by /poi).
+    local function standardize_wood_sign(pos)
+        local old = minetest.get_meta(pos):get_string("text")
+        local key = WOOD_STANDARD[old]
+        if not key then
+            for _, rule in ipairs(WOOD_SIGNS) do
+                if old:find(rule[1]) then key = rule[2]; break end
+            end
+        end
+        if key then write_sign(pos, key) end
+    end
+
     minetest.register_lbm({
         label = "Apply WEVE POI/sign text standard to wooden signs",
         name = "seb_digital_twin:apply_wood_sign_standard",
         nodenames = {"default:sign_wall_wood"},
         run_at_every_load = true,
-        action = function(pos)
-            local old = minetest.get_meta(pos):get_string("text")
-            local key = WOOD_STANDARD[old]
-            if not key then
-                for _, rule in ipairs(WOOD_SIGNS) do
-                    if old:find(rule[1]) then key = rule[2]; break end
-                end
-            end
-            if key then write_sign(pos, key) end
-        end,
+        action = function(pos) standardize_wood_sign(pos) end,
     })
 
     -- The saved Sprint 1 world has no TA.106 sign (its TA.105/TA.106 wall was
@@ -502,5 +505,57 @@
             active_jobs[name] = job
             minetest.after(BATCH_DELAY, run_job, job)
             return true, "Building the SEB digital twin in front of you..."
+        end,
+    })
+
+    -- /poi <1-5>: jump to a POI sign in the saved deliverable world and open
+    -- its information. Positions are the hand-placed wooden POI signs.
+    local SAVED_POI_SIGNS = {
+        {x = 96, y = 9, z = 151}, {x = 95, y = 9, z = 165}, {x = 59, y = 9, z = 182},
+        {x = 61, y = 9, z = 160}, {x = 90, y = 9, z = 161},
+    }
+
+    -- Open floor 1-2 nodes in front of a wall sign, facing it. Returns feet pos and yaw.
+    local function spot_facing(sign)
+        local wall = minetest.wallmounted_to_dir(minetest.get_node(sign).param2)
+        local function def(p) return minetest.registered_nodes[minetest.get_node(p).name] end
+        local function clear(p) local d = def(p) return d and not d.walkable end
+        local function solid(p) local d = def(p) return d and d.walkable end
+        for dist = 2, 1, -1 do
+            for y = sign.y, sign.y - 3, -1 do
+                local feet = {x = sign.x - wall.x * dist, y = y, z = sign.z - wall.z * dist}
+                if clear(feet) and clear({x = feet.x, y = y + 1, z = feet.z})
+                        and solid({x = feet.x, y = y - 1, z = feet.z}) then
+                    return feet, math.atan2(-(sign.x - feet.x), sign.z - feet.z)
+                end
+            end
+        end
+    end
+
+    minetest.register_chatcommand("poi", {
+        params = "<1-5>",
+        description = "Teleport to an SEB POI and show its information.",
+        func = function(name, param)
+            local n = tonumber(param)
+            if not n or n < 1 or n > 5 then return false, "Usage: /poi <1-5>" end
+            local player = minetest.get_player_by_name(name)
+            if not player then return false, "This command must be run by a player." end
+            local sign = SAVED_POI_SIGNS[n]
+            minetest.load_area(vector.subtract(sign, 4), vector.add(sign, 4))
+            if minetest.get_node(sign).name ~= "default:sign_wall_wood" then
+                return false, "POI sign not found in this world."
+            end
+            standardize_wood_sign(sign) -- the saved map may still hold the pre-standard text
+            if not minetest.get_meta(sign):get_string("text"):find("^POI " .. n .. " ") then
+                return false, "POI sign not found in this world."
+            end
+            local feet, yaw = spot_facing(sign)
+            if not feet then return false, "No clear spot in front of the POI sign." end
+            player:set_pos(feet)
+            player:set_look_horizontal(yaw)
+            player:set_look_vertical(0)
+            local t = SIGN_TEXT["poi" .. n]
+            minetest.show_formspec(name, "seb_digital_twin:poi_info", info_formspec(t[1], t[2]))
+            return true, t[1]
         end,
     })
