@@ -96,10 +96,71 @@
     local WOOD_STANDARD = {}
     for key in pairs(SIGN_TEXT) do WOOD_STANDARD[sign_text(key)] = key end
 
+    -- Make standardized wooden signs open the read-only WEVE popup.
+    -- Keep the normal sign editor for signs that are not part of our standard.
+    local function get_wood_sign_key(pos)
+        local old = minetest.get_meta(pos):get_string("text")
+
+        local key = WOOD_STANDARD[old]
+        if not key then
+            for _, rule in ipairs(WOOD_SIGNS) do
+                if old:find(rule[1]) then
+                    key = rule[2]
+                    break
+                end
+            end
+        end
+
+        return key
+    end
+
+    -- Override wall-sign interaction after all mods have registered.
+    -- Standardized SEB signs display information instead of the sign editor.
+    minetest.register_on_mods_loaded(function()
+        for _, node_name in ipairs({
+            "default:sign_wall",
+            "default:sign_wall_wood",
+        }) do
+            if minetest.registered_nodes[node_name] then
+                minetest.override_item(node_name, {
+                    on_rightclick = function(pos, node, player, itemstack)
+                        if not player or not player:is_player() then
+                            return itemstack
+                        end
+
+                        local meta = minetest.get_meta(pos)
+                        local key = get_wood_sign_key(pos)
+                        local title
+                        local body = ""
+
+                        if key and SIGN_TEXT[key] then
+                            title = SIGN_TEXT[key][1]
+                            body = SIGN_TEXT[key][2] or ""
+                        else
+                            title = meta:get_string("text")
+                        end
+
+                        minetest.show_formspec(
+                            player:get_player_name(),
+                            "seb_digital_twin:poi_info",
+                            info_formspec(title, body)
+                        )
+
+                        return itemstack
+                    end,
+                })
+            end
+        end
+    end)
+
+
     minetest.register_lbm({
         label = "Apply WEVE POI/sign text standard to wooden signs",
         name = "seb_digital_twin:apply_wood_sign_standard",
-        nodenames = {"default:sign_wall_wood"},
+        nodenames = {
+            "default:sign_wall",
+            "default:sign_wall_wood",
+        },
         run_at_every_load = true,
         action = function(pos)
             local old = minetest.get_meta(pos):get_string("text")
