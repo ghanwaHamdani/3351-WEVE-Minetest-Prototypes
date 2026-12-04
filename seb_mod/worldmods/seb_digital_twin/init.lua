@@ -205,6 +205,10 @@
     local DOOR_B = DOOR_ITEM .. "_b"
     local DOOR_HIDDEN = "doors:hidden"
 
+    local LAB_DOOR_ITEM = "doors:door_steel"
+    local LAB_DOOR_A = LAB_DOOR_ITEM .. "_a"
+    local LAB_DOOR_B = LAB_DOOR_ITEM .. "_b"
+
     if not minetest.registered_nodes[DOOR_A] then
         error("seb_digital_twin requires the Minetest Game doors mod")
     end
@@ -330,14 +334,14 @@
         }
     end
 
-    local function add_single_door(actions, ctx, lx, lz, normal)
-        local pos = local_to_world(ctx, lx, 1, lz)
-        local facedir = minetest.dir_to_facedir(
-            local_direction(ctx, normal.x, normal.z), false)
-        push_node(actions, ctx, lx, 0, lz, FLOOR_NODE)
-        push_node(actions, ctx, lx, CEILING_LEVEL, lz, CEILING_NODE)
-        -- State 0 / _a is the left-hinged, closed Minetest Game door form.
-        push_door_action(actions, pos, facedir, 0)
+    local function push_door_action(actions, pos, param2, state, is_lab)
+        actions[#actions + 1] = {
+            kind = "door",
+            pos = pos,
+            param2 = param2,
+            state = state,
+            is_lab = is_lab or false,
+        }
     end
 
     local function add_double_door(actions, ctx, lx, lz, normal)
@@ -413,6 +417,20 @@
         end
     end
 
+    local function add_single_door(actions, ctx, lx, lz, normal)
+        local pos = local_to_world(ctx, lx, 1, lz)
+        local facedir = minetest.dir_to_facedir(
+            local_direction(ctx, normal.x, normal.z), false)
+        
+        push_node(actions, ctx, lx, 0, lz, FLOOR_NODE)
+        push_node(actions, ctx, lx, CEILING_LEVEL, lz, CEILING_NODE)
+        
+        local is_lab = lx == 6 and
+            (lz == 9 or lz == 17 or lz == 25 or lz == 33)
+        
+        push_door_action(actions, pos, facedir, 0, is_lab)
+    end
+
     local function make_plan(ctx)
         local actions = {}
         add_clear_volume(actions, ctx)
@@ -468,14 +486,29 @@
         end
 
         if action.kind == "door" then
-            local node_name = action.state >= 2 and DOOR_B or DOOR_A
-            minetest.set_node(action.pos, {name = node_name, param2 = action.param2})
+            -- Steel doors only for the four restricted labs.
+            local door_a = action.is_lab and LAB_DOOR_A or DOOR_A
+            local door_b = action.is_lab and LAB_DOOR_B or DOOR_B
+
+            local node_name = action.state >= 2 and door_b or door_a
+
+            minetest.set_node(action.pos, {
+                name = node_name,
+                param2 = action.param2,
+            })
+        
             local upper_param2 = action.state >= 2
                 and (action.param2 + 3) % 4 or action.param2
-            minetest.set_node({x = action.pos.x, y = action.pos.y + 1, z = action.pos.z}, {
+        
+            minetest.set_node({
+                x = action.pos.x,
+                y = action.pos.y + 1,
+                z = action.pos.z,
+            }, {
                 name = DOOR_HIDDEN,
                 param2 = upper_param2,
             })
+        
             minetest.get_meta(action.pos):set_int("state", action.state)
             return
         end
