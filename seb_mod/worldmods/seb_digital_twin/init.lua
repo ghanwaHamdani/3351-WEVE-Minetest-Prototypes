@@ -219,24 +219,25 @@
     local SPACES = {
         {key = "EX2", label = "Exit EX.2", x = -1, z = 2, w = 3, d = 3},
         {key = "ST1", label = "Stairs ST.1", x = -2, z = 6, w = 4, d = 6},
-        {key = "TA101", label = "Hallway TA.101", x = 3, z = 6, w = 3, d = 30},
+        {key = "TA101", label = "Hallway TA.101", x = 3, z = 6, w = 3, d = 27},
 
-        -- Each lab is 10 x 8 internally, the requested 8 x 10 footprint
-        -- rotated so the four lab entrances fit along TA.101's 30-node run.
-        {key = "1077A", label = "Lab 1077A", x = 7, z = 6, w = 10, d = 8},
-        {key = "1077", label = "Lab 1077", x = 7, z = 14, w = 10, d = 8},
-        {key = "1079", label = "Lab 1079", x = 7, z = 22, w = 10, d = 8},
-        {key = "1061", label = "Lab 1061", x = 7, z = 30, w = 10, d = 8},
+        -- Compact adjacent lab bays. Their 10-node width and 6-node depth
+        -- keep all four explicitly marked steel entrances along the shortened
+        -- straight TA.101 corridor.
+        {key = "1077A", label = "Lab 1077A", x = 7, z = 6, w = 10, d = 6},
+        {key = "1077", label = "Lab 1077", x = 7, z = 12, w = 10, d = 6},
+        {key = "1079", label = "Lab 1079", x = 7, z = 18, w = 10, d = 6},
+        {key = "1061", label = "Lab 1061", x = 7, z = 24, w = 10, d = 6},
 
         -- TA.103 turns left from the north end of TA.101.  TA.105 continues
         -- through the next left-hand connection to the TA.106 foyer.
-        {key = "TA103", label = "Hallway TA.103", x = -8, z = 33, w = 10, d = 3},
-        {key = "TA105", label = "Hallway TA.105", x = -24, z = 33, w = 15, d = 3},
-        {key = "TA106", label = "Foyer TA.106", x = -35, z = 27, w = 10, d = 15},
+        {key = "TA103", label = "Hallway TA.103", x = -8, z = 30, w = 10, d = 3},
+        {key = "TA105", label = "Hallway TA.105", x = -24, z = 30, w = 15, d = 3},
+        {key = "TA106", label = "Foyer TA.106", x = -35, z = 24, w = 10, d = 15},
 
         -- On entering TA.106 from the east, travel is toward local -X.  The
         -- classroom is on the right (+Z) and UES 1001 is on the left (-Z).
-        {key = "1059", label = "Classroom 1059", x = -40, z = 43, w = 15, d = 20},
+        {key = "1059", label = "Classroom 1059", x = -40, z = 40, w = 15, d = 20},
         {key = "1001", label = "UES Study Area 1001", x = -45, z = 1, w = 20, d = 25},
     }
 
@@ -325,15 +326,6 @@
         push_vertical_wall(actions, ctx, space.x + space.w, space.z + space.d, EXTERIOR_WALL)
     end
 
-    local function push_door_action(actions, pos, param2, state)
-        actions[#actions + 1] = {
-            kind = "door",
-            pos = pos,
-            param2 = param2,
-            state = state,
-        }
-    end
-
     local function push_door_action(actions, pos, param2, state, is_lab)
         actions[#actions + 1] = {
             kind = "door",
@@ -417,17 +409,51 @@
         end
     end
 
-    local function add_single_door(actions, ctx, lx, lz, normal)
+    -- Create an open connection between hallway sections without placing a door.
+    local function add_straight_ta101_hallway(actions, ctx)
+        -- Rebuild TA.101 after room shells to remove protruding sandstone
+        -- columns. The corridor is now a straight, 3-node-wide passage.
+        local first_z, last_z = 6, 32 -- 27 nodes; restored the four removed blocks
+        for lz = first_z, last_z do
+            for y = 1, WALL_HEIGHT do
+                push_node(actions, ctx, 2, y, lz, INTERIOR_WALL)
+                push_node(actions, ctx, 6, y, lz, INTERIOR_WALL)
+            end
+            for lx = 3, 5 do
+                push_node(actions, ctx, lx, 0, lz, FLOOR_NODE)
+                push_node(actions, ctx, lx, CEILING_LEVEL, lz, CEILING_NODE)
+                for y = 1, WALL_HEIGHT do
+                    push_node(actions, ctx, lx, y, lz, "air")
+                end
+            end
+        end
+    end
+
+    local function add_open_passage(actions, ctx, lx, lz)
+        -- Open a 3-node-wide hallway connection.
+        -- Clear the wall blocks so sandstone pillars do not remain.
+        for x_offset = -1, 1 do
+            local x = lx + x_offset
+
+            push_node(actions, ctx, x, 0, lz, FLOOR_NODE)
+            push_node(actions, ctx, x, CEILING_LEVEL, lz, CEILING_NODE)
+
+            for y = 1, WALL_HEIGHT do
+                push_node(actions, ctx, x, y, lz, "air")
+            end
+        end
+    end
+
+    local function add_single_door(actions, ctx, lx, lz, normal, is_lab)
         local pos = local_to_world(ctx, lx, 1, lz)
         local facedir = minetest.dir_to_facedir(
             local_direction(ctx, normal.x, normal.z), false)
-        
+
         push_node(actions, ctx, lx, 0, lz, FLOOR_NODE)
         push_node(actions, ctx, lx, CEILING_LEVEL, lz, CEILING_NODE)
-        
-        local is_lab = lx == 6 and
-            (lz == 9 or lz == 17 or lz == 25 or lz == 33)
-        
+
+        -- Lab status is explicit. Door relocation cannot silently change
+        -- a restricted lab's steel door back to wood.
         push_door_action(actions, pos, facedir, 0, is_lab)
     end
 
@@ -438,6 +464,7 @@
         for _, space in ipairs(SPACES) do
             add_space_shell(actions, ctx, space)
         end
+        add_straight_ta101_hallway(actions, ctx)
         add_stair_treads(actions, ctx)
 
         -- EX.2's outward double doors; the player starts immediately outside.
@@ -445,14 +472,19 @@
         -- Route connections in the order given by the walkthrough.
         add_single_door(actions, ctx, 0, 5, {x = 0, z = 1})       -- EX.2 -> ST.1
         add_single_door(actions, ctx, 2, 8, {x = 1, z = 0})       -- ST.1 -> TA.101
-        add_single_door(actions, ctx, 6, 9, {x = 1, z = 0})       -- 1077A
-        add_single_door(actions, ctx, 6, 17, {x = 1, z = 0})      -- 1077
-        add_single_door(actions, ctx, 6, 25, {x = 1, z = 0})      -- 1079
-        add_single_door(actions, ctx, 6, 33, {x = 1, z = 0})      -- 1061
-        add_single_door(actions, ctx, 2, 34, {x = -1, z = 0})     -- TA.103
-        add_single_door(actions, ctx, -9, 34, {x = -1, z = 0})    -- TA.105
-        add_single_door(actions, ctx, -25, 34, {x = -1, z = 0})   -- TA.106
-        add_single_door(actions, ctx, -30, 42, {x = 0, z = 1})    -- Classroom 1059
+        add_single_door(actions, ctx, 6, 9, {x = 1, z = 0}, true)  -- 1077A steel
+        add_single_door(actions, ctx, 6, 15, {x = 1, z = 0}, true) -- 1077 steel
+        add_single_door(actions, ctx, 6, 21, {x = 1, z = 0}, true) -- 1079 steel
+        add_single_door(actions, ctx, 6, 27, {x = 1, z = 0}, true) -- 1061 steel
+
+        -- Open hallway connections: no middle or end doors.
+        add_open_passage(actions, ctx, 2, 31)                     -- TA.103
+        add_open_passage(actions, ctx, -9, 31)                    -- TA.105
+        add_open_passage(actions, ctx, -25, 31)                   -- TA.106
+
+        -- Classroom 1059 entrance: two double-door sets.
+        add_double_door(actions, ctx, -30, 39, {x = 0, z = 1})
+        add_double_door(actions, ctx, -35, 39, {x = 0, z = 1})
         add_single_door(actions, ctx, -30, 26, {x = 0, z = -1})   -- UES 1001
 
         -- Wall-mounted signs: each text is written through node metadata after
@@ -460,17 +492,17 @@
         -- Text keys refer to SIGN_TEXT at the top of this file.
         add_sign(actions, ctx, 1, 2, {x = 1, z = 0}, "ex2")
         add_sign(actions, ctx, 1, 4, {x = 0, z = 1}, "st1")
-        add_sign(actions, ctx, 1, 9, {x = 1, z = 0}, "ta101")
+        add_sign(actions, ctx, 3, 9, {x = -1, z = 0}, "ta101")
         add_sign(actions, ctx, 5, 10, {x = 1, z = 0}, "poi3")
-        add_sign(actions, ctx, 5, 18, {x = 1, z = 0}, "lab_1077")
-        add_sign(actions, ctx, 5, 26, {x = 1, z = 0}, "lab_1079")
-        add_sign(actions, ctx, 5, 32, {x = 1, z = 0}, "lab_1061")
-        add_sign(actions, ctx, 3, 32, {x = -1, z = 0}, "poi4")
-        add_sign(actions, ctx, 3, 33, {x = -1, z = 0}, "ta103")
-        add_sign(actions, ctx, -8, 33, {x = -1, z = 0}, "ta105")
-        add_sign(actions, ctx, -24, 33, {x = -1, z = 0}, "poi5")
-        add_sign(actions, ctx, -31, 41, {x = 0, z = 1}, "poi1")
-        add_sign(actions, ctx, -31, 27, {x = 0, z = -1}, "poi2")
+        add_sign(actions, ctx, 5, 14, {x = 1, z = 0}, "lab_1077")
+        add_sign(actions, ctx, 5, 20, {x = 1, z = 0}, "lab_1079")
+        add_sign(actions, ctx, 5, 26, {x = 1, z = 0}, "lab_1061")
+        add_sign(actions, ctx, 3, 25, {x = -1, z = 0}, "poi4")
+        add_sign(actions, ctx, 3, 30, {x = -1, z = 0}, "ta103")
+        add_sign(actions, ctx, -8, 30, {x = -1, z = 0}, "ta105")
+        add_sign(actions, ctx, -24, 30, {x = -1, z = 0}, "poi5")
+        add_sign(actions, ctx, -31, 38, {x = 0, z = 1}, "poi1")
+        add_sign(actions, ctx, -31, 24, {x = 0, z = -1}, "poi2")
 
         for _, space in ipairs(SPACES) do
             add_lamps(actions, ctx, space)
