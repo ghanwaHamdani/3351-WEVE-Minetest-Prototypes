@@ -174,12 +174,15 @@ local function wood_text(target)
 end
 local WOOD_STANDARD={}
 for _,rule in ipairs(WOOD_SIGNS) do WOOD_STANDARD[wood_text(rule[2])]=rule[2] end
+local standardize_wood_sign -- defined below; used by the LBM and by /poi
 mt.register_lbm({
  label='Apply WEVE POI/sign text standard to wooden signs',
  name=MOD..':apply_wood_sign_standard',
  nodenames={'default:sign_wall_wood'},
  run_at_every_load=true,
- action=function(pos)
+ action=function(pos) standardize_wood_sign(pos) end})
+-- Rewrite one wooden sign to the standard text (used by the LBM and by /poi).
+standardize_wood_sign=function(pos)
    local m=mt.get_meta(pos)
    local old=m:get_string('text')
    local target=WOOD_STANDARD[old]
@@ -194,7 +197,7 @@ mt.register_lbm({
    m:set_string('infotext',body and (title..'\n(right-click for details)') or title)
    -- Read-only popup: it has no "text" field, so visitors cannot overwrite the sign.
    m:set_string('formspec',info_formspec(title,body))
- end})
+end
 
 -- Approximate footprints in 1-block units. Directly editable for measured dimensions.
 local R={
@@ -409,16 +412,50 @@ local function build(origin)
  sign(116,2,22,'poi4',5)
  sign(121,3,21,'poi5',3)
 end
+-- POI signs in the saved deliverable world: the hand-placed wooden signs that
+-- the wood-sign LBM above standardizes. /poi goes to these first.
+-- (Room 40 has two POI 2 signs; /poi 2 uses the one at its TA.5 door.)
+local SAVED_POI_SIGNS={vec(24,11,-28),vec(-26,11,-28),vec(46,11,-25),vec(-38,11,-25),vec(-46,12,-23)}
+-- Open floor 1-2 nodes in front of a wall sign, facing it. Returns feet pos and yaw.
+local function spot_facing(sign)
+ local wall=mt.wallmounted_to_dir(mt.get_node(sign).param2) -- points into the wall
+ local function def(p) return mt.registered_nodes[mt.get_node(p).name] end
+ local function clear(p) local d=def(p) return d and not d.walkable end
+ local function solid(p) local d=def(p) return d and d.walkable end
+ for dist=2,1,-1 do
+   for y=sign.y,sign.y-3,-1 do
+     local feet=vec(sign.x-wall.x*dist,y,sign.z-wall.z*dist)
+     if clear(feet) and clear(vec(feet.x,y+1,feet.z)) and solid(vec(feet.x,y-1,feet.z)) then
+       return feet,math.atan2(-(sign.x-feet.x),sign.z-feet.z)
+     end
+   end
+ end
+end
+-- Teleport to saved POI sign n if it is present; false if not (e.g. a fresh build).
+local function go_to_saved_poi(player,n)
+ local sign=SAVED_POI_SIGNS[n]
+ mt.load_area(vector.subtract(sign,4),vector.add(sign,4))
+ if mt.get_node(sign).name~='default:sign_wall_wood' then return false end
+ standardize_wood_sign(sign) -- the saved map may still hold the pre-standard text
+ if not mt.get_meta(sign):get_string('text'):find('^POI '..n..' ') then return false end
+ local feet,yaw=spot_facing(sign)
+ if not feet then return false end
+ player:set_pos(feet);player:set_look_horizontal(yaw);player:set_look_vertical(0)
+ detail(player,'poi'..n)
+ return true
+end
 mt.register_chatcommand('poi',{
  params='<1-5>',
  description='Teleport to a TEB POI and show its information.',
  func=function(name,param)
    local n=tonumber(param)
    if not n or n<1 or n>5 then return false,'Usage: /poi <1-5>' end
-   local origin=mt.string_to_pos(store:get_string('origin'))
-   if not origin then return false,'Run /teb_build first.' end
    local player=mt.get_player_by_name(name)
    if not player then return false,'Player unavailable.' end
+   if go_to_saved_poi(player,n) then return true,SIGN_TEXT['poi'..n][1] end
+   -- Fallback for a world built with /teb_build: use the generated layout.
+   local origin=mt.string_to_pos(store:get_string('origin'))
+   if not origin then return false,'POI sign not found. Run /teb_build first.' end
    local p=POI_STAND[n]
    -- build() mirrors x as 163-x, so mirror both points the same way.
    local sx,gx=163-p.stand.x,163-p.sign.x
